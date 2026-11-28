@@ -20,7 +20,7 @@ import ProviderAuthPage from './ProviderAuthPage'
 import ImportPage from './ImportPage'
 import AIConnectionsPage from './AIConnectionsPage'
 import FirstRunWizard from './FirstRunWizard'
-import { hasOnboardingDraft, hasOnboardingDraftForVault, onboardingHash, readOnboardingStep, stepFromHash } from './onboarding/OnboardingState'
+import { hasBoundOnboardingDraft, hasOnboardingDraft, hasOnboardingDraftForVault, onboardingHash, readOnboardingStep, stepFromHash } from './onboarding/OnboardingState'
 import { LoadingState } from './components/StateBlocks'
 import relationshipMap from './assets/relationship-map.webp'
 import { LANGUAGES, localizedError, translate, useLanguage, useT } from './i18n'
@@ -207,12 +207,13 @@ function App() {
       // A saved draft needs the Vault id before it can be resumed safely. Do
       // that check asynchronously: optional display metadata must never keep
       // the token gate pending.
-      setFirstRun(snapshot.initialized !== true && !hasOnboardingDraft() && untouched)
+      const legacyUnboundDraft = hasOnboardingDraft() && !hasBoundOnboardingDraft()
+      setFirstRun(snapshot.initialized !== true && untouched && (!hasOnboardingDraft() || legacyUnboundDraft))
       void vaultInfoRequest.then(({ value: vaultInfo }) => {
         if (!vaultInfo || epoch !== sessionEpoch.current || controller.signal.aborted) return
         setWizardVaultId(vaultInfo.vaultId)
         setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
-        if (snapshot.initialized !== true) setFirstRun(hasOnboardingDraftForVault(vaultInfo.vaultId) || (!hasOnboardingDraft() && untouched))
+        if (snapshot.initialized !== true) setFirstRun(hasOnboardingDraftForVault(vaultInfo.vaultId) || (untouched && (!hasOnboardingDraft() || legacyUnboundDraft)))
       })
       setToken(nextToken)
       setProfileView(null); setSecurityView(null); setHuman3View(null); setMonthlyView(null); setReflectionView(null); setMonthlyTrendView(null)

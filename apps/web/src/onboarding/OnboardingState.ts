@@ -45,6 +45,11 @@ export function hasOnboardingDraft(): boolean {
   try { const step = localStorage.getItem(STEP_KEY); return Boolean(step && step !== 'welcome') } catch { return false }
 }
 
+/** Legacy v2 drafts predate Vault scoping and are safe to migrate only on an untouched Vault. */
+export function hasBoundOnboardingDraft(): boolean {
+  try { return Boolean(localStorage.getItem(VAULT_KEY)) } catch { return false }
+}
+
 export function persistOnboardingPreferences(value: OnboardingPreferences) {
   try {
     localStorage.setItem(USAGE_KEY, value.usage)
