@@ -20,6 +20,7 @@ import ProviderAuthPage from './ProviderAuthPage'
 import ImportPage from './ImportPage'
 import AIConnectionsPage from './AIConnectionsPage'
 import FirstRunWizard from './FirstRunWizard'
+import { hasOnboardingDraft, hasOnboardingDraftForVault, onboardingHash, readOnboardingStep, stepFromHash } from './onboarding/OnboardingState'
 import { LoadingState } from './components/StateBlocks'
 import relationshipMap from './assets/relationship-map.webp'
 import { LANGUAGES, localizedError, translate, useLanguage, useT } from './i18n'
@@ -131,6 +132,7 @@ function App() {
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [firstRun, setFirstRun] = useState(false)
   const [wizardVaultName, setWizardVaultName] = useState('')
+  const [wizardVaultId, setWizardVaultId] = useState('')
   const [navigationAnnouncement, setNavigationAnnouncement] = useState('')
   const [externalChange, setExternalChange] = useState(false)
   const [vaultEpoch, setVaultEpoch] = useState(0)
@@ -188,21 +190,37 @@ function App() {
       // Resolve the product mode before mounting either experience. This avoids
       // flashing the Workspace shell while an untouched Vault is still being
       // classified as first-run.
-      const [result, stats, snapshot, vaultInfo] = await Promise.all([
+      // Vault display metadata is helpful but must not decide whether the token
+      // is valid or whether the core workspace can connect.
+      const vaultInfoRequest = nextClient.vaultStatus(controller.signal).then((value) => ({ value })).catch(() => ({ value: null }))
+      const [result, stats, snapshot] = await Promise.all([
         nextClient.listCandidates(controller.signal),
         nextClient.memoryStats(controller.signal),
-        nextClient.overview(controller.signal).catch(() => null),
-        nextClient.vaultStatus(controller.signal).catch(() => null),
+        nextClient.overview(controller.signal),
       ])
       if (epoch !== sessionEpoch.current) return
       applyMemories(result)
       setMemoryStats(stats)
-      const firstRunRequired = snapshot !== null
-        && snapshot.initialized !== true
+      const untouched = snapshot.initialized !== true
         && snapshot.profile.sections.length === 0
         && stats.confirmedMemories === 0
-      setWizardVaultName(vaultInfo?.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
-      setFirstRun(firstRunRequired)
+      let resumeSameVault = false
+      if (hasOnboardingDraft()) {
+        const { value: vaultInfo } = await vaultInfoRequest
+        if (epoch !== sessionEpoch.current) return
+        if (vaultInfo) {
+          setWizardVaultId(vaultInfo.vaultId)
+          setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
+          resumeSameVault = hasOnboardingDraftForVault(vaultInfo.vaultId)
+        }
+      } else {
+        void vaultInfoRequest.then(({ value: vaultInfo }) => {
+          if (!vaultInfo || epoch !== sessionEpoch.current || controller.signal.aborted) return
+          setWizardVaultId(vaultInfo.vaultId)
+          setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
+        })
+      }
+      setFirstRun(snapshot.initialized !== true && (resumeSameVault || untouched))
       setToken(nextToken)
       setProfileView(null); setSecurityView(null); setHuman3View(null); setMonthlyView(null); setReflectionView(null); setMonthlyTrendView(null)
       setNotice(null)
@@ -241,11 +259,13 @@ function App() {
     const params = new URLSearchParams(initialHash.slice(1))
     const bootstrapToken = params.get('token')
     if (bootstrapToken) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${VIEW_ROUTES.overview}`)
+      const resumedStep = readOnboardingStep()
+      const destination = resumedStep === 'welcome' ? VIEW_ROUTES.overview : onboardingHash(resumedStep)
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${destination}`)
       void connect(bootstrapToken)
       return
     }
-    if (!viewFromHash(initialHash)) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${VIEW_ROUTES.overview}`)
+    if (!viewFromHash(initialHash) && !stepFromHash(initialHash)) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${VIEW_ROUTES.overview}`)
   }, []) // Launcher token is consumed once, removed from the URL, then kept only in memory.
 
   useEffect(() => {
@@ -561,9 +581,12 @@ function App() {
   if (firstRun && client) return <FirstRunWizard
     client={client}
     vaultName={wizardVaultName}
-    onFinish={(destination) => {
+    vaultId={wizardVaultId}
+    onReconnectRequired={() => disconnect('个人空间已切换。请使用新的本地启动链接重新连接。')}
+    onFinish={async (destination) => {
+      await loadCandidates()
       setFirstRun(false)
-      void openView(destination)
+      await openView(destination)
     }}
   />
 

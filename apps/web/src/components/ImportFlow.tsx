@@ -6,13 +6,13 @@ import { useT } from '../i18n'
 import { StateBlock } from './StateBlocks'
 
 type Format = 'markdown' | 'json'
-type Props = { client: ApiClient; context?: 'workspace' | 'onboarding'; onContinue?: () => void; onSkip?: () => void }
+type Props = { client: ApiClient; context?: 'workspace' | 'onboarding'; onContinue?: () => void; onSkip?: () => void; onBusyChange?: (busy: boolean) => void }
 
 function sampleContent(format: Format, t: (key: string) => string): string {
   return format === 'markdown' ? t('import.sampleMd') : t('import.sampleJson')
 }
 
-export default function ImportFlow({ client, context = 'workspace', onContinue, onSkip }: Props) {
+export default function ImportFlow({ client, context = 'workspace', onContinue, onSkip, onBusyChange }: Props) {
   const t = useT()
   const [format, setFormat] = useState<Format>('markdown')
   const [content, setContent] = useState('')
@@ -24,6 +24,7 @@ export default function ImportFlow({ client, context = 'workspace', onContinue, 
   const [error, setError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const labels = { ready: t('import.statusReady'), duplicate: t('import.statusDuplicate'), invalid: t('import.statusInvalid') } as const
+  function changeBusy(value: string) { setBusy(value); onBusyChange?.(Boolean(value)) }
 
   function reset() { setPreview(null); setResult(null); setSelected(new Set()); setError('') }
 
@@ -38,13 +39,13 @@ export default function ImportFlow({ client, context = 'workspace', onContinue, 
   }
 
   async function runPreview() {
-    setBusy('preview'); setError(''); setResult(null)
+    changeBusy('preview'); setError(''); setResult(null)
     try {
       const next = await client.importPreview(format, content)
       setPreview(next)
       setSelected(new Set(next.items.filter((item) => item.status === 'ready').map((item) => item.index)))
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('import.parseFailed')) }
-    finally { setBusy('') }
+    finally { changeBusy('') }
   }
 
   function toggle(index: number) {
@@ -55,10 +56,10 @@ export default function ImportFlow({ client, context = 'workspace', onContinue, 
     if (!preview) return
     const items = preview.items.filter((item) => selected.has(item.index) && item.status === 'ready')
     if (!items.length) return
-    setBusy('commit'); setError('')
+    changeBusy('commit'); setError('')
     try { setResult(await client.importCommit(items.map((item) => ({ type: item.type, subject: item.subject, content: item.content })), source.trim() || 'local-import')) }
     catch (reason) { setError(reason instanceof Error ? reason.message : t('import.importFailed')) }
-    finally { setBusy('') }
+    finally { changeBusy('') }
   }
 
   const readyItems = preview?.items.filter((item) => item.status === 'ready') ?? []
@@ -68,11 +69,11 @@ export default function ImportFlow({ client, context = 'workspace', onContinue, 
     {error && <div className="backup-message error" role="alert"><Warning /><span>{error}</span><button className="text-button" onClick={() => setError('')}>{t('import.dismissError')}</button></div>}
     {!result && <>
       <section className="import-input" aria-label={t('import.inputLabel')}>
-        <div className="import-formats" role="group" aria-label={t('import.formatLabel')}>{(['markdown', 'json'] as Format[]).map((key) => <button key={key} className={format === key ? 'active' : ''} aria-pressed={format === key} onClick={() => { setFormat(key); reset() }}>{key === 'markdown' ? 'Markdown' : 'JSON'}</button>)}</div>
-        <label className="import-source">{t('import.sourceLabel')}<input aria-label={t('import.sourceAria')} value={source} onChange={(event) => { setSource(event.target.value); reset() }} placeholder={t('import.sourcePlaceholder')} /></label>
-        <textarea aria-label={t('import.contentAria')} value={content} onChange={(event) => { setContent(event.target.value); reset() }} placeholder={format === 'markdown' ? t('import.contentPlaceholderMd') : t('import.contentPlaceholderJson')} spellCheck={false} />
+        <div className="import-formats" role="group" aria-label={t('import.formatLabel')}>{(['markdown', 'json'] as Format[]).map((key) => <button key={key} disabled={Boolean(busy)} className={format === key ? 'active' : ''} aria-pressed={format === key} onClick={() => { setFormat(key); reset() }}>{key === 'markdown' ? 'Markdown' : 'JSON'}</button>)}</div>
+        <label className="import-source">{t('import.sourceLabel')}<input disabled={Boolean(busy)} aria-label={t('import.sourceAria')} value={source} onChange={(event) => { setSource(event.target.value); reset() }} placeholder={t('import.sourcePlaceholder')} /></label>
+        <textarea disabled={Boolean(busy)} aria-label={t('import.contentAria')} value={content} onChange={(event) => { setContent(event.target.value); reset() }} placeholder={format === 'markdown' ? t('import.contentPlaceholderMd') : t('import.contentPlaceholderJson')} spellCheck={false} />
         <div className="import-actions"><button className="secondary-action" onClick={() => fileRef.current?.click()} disabled={Boolean(busy)}><CloudArrowUp size={16} />{t('import.chooseFile')}</button>{context === 'workspace' && <button className="text-button" onClick={() => { setContent(sampleContent(format, t)); reset() }} disabled={Boolean(busy)}>{t('import.fillSample')}</button>}<button className="primary-action" onClick={() => void runPreview()} disabled={Boolean(busy) || !content.trim()}>{busy === 'preview' ? t('import.parsing') : t('import.preview')}</button></div>
-        <input ref={fileRef} type="file" accept=".md,.markdown,.json,.txt" className="sr-only" onChange={(event) => void handleFile(event)} />
+        <input ref={fileRef} disabled={Boolean(busy)} type="file" accept=".md,.markdown,.json,.txt" className="sr-only" onChange={(event) => void handleFile(event)} />
       </section>
       {preview && <section className="import-preview" aria-label={t('import.previewLabel')}>
         <header><div><p className="eyebrow">PREVIEW / CONFIRM REQUIRED</p><h3>{t('import.confirmTitle')}</h3></div><span>{t('import.readyCount', { ready: preview.summary.ready, total: preview.summary.total })}</span></header>

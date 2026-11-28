@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft } from '@phosphor-icons/react'
 import { ONBOARDING_STEPS, type OnboardingStep } from './OnboardingState'
 
@@ -8,6 +8,8 @@ type Props = { step: OnboardingStep; title: string; description: string; childre
 
 export default function OnboardingLayout({ step, title, description, children, onBack, restored }: Props) {
   const index = ONBOARDING_STEPS.indexOf(step)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { heading.current?.focus() }, [step])
   return <main className="first-run-shell" aria-label="NEXORA 首次启动">
     <header className="first-run-chrome">
       <div className="first-run-brand"><span className="first-run-mark">N</span><span><strong>NEXORA</strong><small>PERSONAL INTELLIGENCE</small></span></div>
@@ -16,7 +18,7 @@ export default function OnboardingLayout({ step, title, description, children, o
     <section key={step} className={`first-run-page first-run-step-${step}`} data-step={step}>
       <header className="first-run-heading">
         {onBack && <button className="first-run-back" onClick={onBack}><ArrowLeft size={18} />上一步</button>}
-        <p className="first-run-kicker">NEXORA FIRST-RUN</p><h1>{title}</h1><p>{description}</p>
+        <p className="first-run-kicker">NEXORA FIRST-RUN</p><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{description}</p>
         {restored && <p className="first-run-restored" role="status">已恢复到你上次中断的位置。未提交的回答没有被保存。</p>}
       </header>
       <div className="first-run-content">{children}</div>

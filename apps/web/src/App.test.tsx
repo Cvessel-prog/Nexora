@@ -49,6 +49,11 @@ function response(data: unknown, status = 200) {
  * 同一路径需要按调用次序返回不同数据时，把值写成函数：它会收到该路径的调用序号。
  */
 function mockApi(routes: Record<string, unknown>) {
+  routes = {
+    '/api/v1/overview': { profile: { access: 'summary-only', protected: false, sections: [] }, memory: usedStats, clients: { total: 0, active: [] }, recentAccess: [], growth: { latestMonth: null }, pending: 1, vault: 'ready', initialized: true },
+    '/api/v1/vault': { vaultId: 'v1', displayName: '我的个人空间', schemaVersion: 1, revision: 'r1', externalChange: false },
+    ...routes,
+  }
   const calls: string[] = []
   const seen: Record<string, number> = {}
   const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input: RequestInfo | URL) => {
