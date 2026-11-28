@@ -204,23 +204,16 @@ function App() {
       const untouched = snapshot.initialized !== true
         && snapshot.profile.sections.length === 0
         && stats.confirmedMemories === 0
-      let resumeSameVault = false
-      if (hasOnboardingDraft()) {
-        const { value: vaultInfo } = await vaultInfoRequest
-        if (epoch !== sessionEpoch.current) return
-        if (vaultInfo) {
-          setWizardVaultId(vaultInfo.vaultId)
-          setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
-          resumeSameVault = hasOnboardingDraftForVault(vaultInfo.vaultId)
-        }
-      } else {
-        void vaultInfoRequest.then(({ value: vaultInfo }) => {
-          if (!vaultInfo || epoch !== sessionEpoch.current || controller.signal.aborted) return
-          setWizardVaultId(vaultInfo.vaultId)
-          setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
-        })
-      }
-      setFirstRun(snapshot.initialized !== true && (resumeSameVault || untouched))
+      // A saved draft needs the Vault id before it can be resumed safely. Do
+      // that check asynchronously: optional display metadata must never keep
+      // the token gate pending.
+      setFirstRun(snapshot.initialized !== true && !hasOnboardingDraft() && untouched)
+      void vaultInfoRequest.then(({ value: vaultInfo }) => {
+        if (!vaultInfo || epoch !== sessionEpoch.current || controller.signal.aborted) return
+        setWizardVaultId(vaultInfo.vaultId)
+        setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
+        if (snapshot.initialized !== true) setFirstRun(hasOnboardingDraftForVault(vaultInfo.vaultId) || (!hasOnboardingDraft() && untouched))
+      })
       setToken(nextToken)
       setProfileView(null); setSecurityView(null); setHuman3View(null); setMonthlyView(null); setReflectionView(null); setMonthlyTrendView(null)
       setNotice(null)
