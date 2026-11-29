@@ -35,6 +35,7 @@ export default function OnboardingRouter({ client, vaultName, vaultId, onReconne
   const [stepBusy, setStepBusy] = useState(false)
   const [error, setError] = useState('')
   const candidateRequest = useRef(0)
+  const previousStep = useRef<OnboardingStep | null>(null)
 
   useEffect(() => { history.replaceState(null, '', onboardingHash(step)); persistOnboardingStep(step); scrollTo(0, 0) }, [step])
   useEffect(() => { persistOnboardingPreferences(preferences) }, [preferences])
@@ -64,7 +65,9 @@ export default function OnboardingRouter({ client, vaultName, vaultId, onReconne
 
   useEffect(() => {
     if (step === 'conversation' && !conversation) { setLoading(true); void client.onboarding().then(setConversation).catch((reason) => setError(reason instanceof Error ? reason.message : '暂时无法读取建档问题。')).finally(() => setLoading(false)) }
-    if ((step === 'review' || step === 'complete') && !candidatesLoaded) void loadCandidates()
+    if (step === 'review' && previousStep.current !== 'review') void loadCandidates()
+    else if (step === 'complete' && !candidatesLoaded) void loadCandidates()
+    previousStep.current = step
   }, [client, conversation, step, candidatesLoaded, loadCandidates])
 
   async function finish(destination: 'overview' | 'review') {

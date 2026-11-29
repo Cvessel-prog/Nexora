@@ -18,6 +18,7 @@ beforeEach(() => {
   localStorage.removeItem('nexora.onboarding.usage')
   localStorage.removeItem('nexora.onboarding.github-backup')
   localStorage.removeItem('nexora.onboarding.topic')
+  localStorage.removeItem('nexora.onboarding.vault-id')
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
 })
@@ -430,6 +431,23 @@ describe('review workspace', () => {
     await screen.findByRole('heading', { name: '让 NEXORA 逐步了解你' })
     expect(screen.getByText(/已恢复到你上次中断的位置/)).toBeInTheDocument()
     expect(screen.getByText('你可以稍后继续完善档案')).toBeInTheDocument()
+  })
+
+  it('does not restore onboarding progress that belongs to another Vault', async () => {
+    localStorage.setItem('nexora.onboarding.step.v2', 'complete')
+    localStorage.setItem('nexora.onboarding.vault-id', 'vault-a')
+    mockApi({
+      '/api/v1/memories': [],
+      '/api/v1/memory-stats': { candidateMemories: 0, pendingReview: 0, confirmedMemories: 0 },
+      '/api/v1/overview': { profile: { access: 'allowed', protected: false, sections: [] }, memory: { candidateMemories: 0, pendingReview: 0, confirmedMemories: 0 }, clients: { total: 0, active: [] }, recentAccess: [], growth: { latestMonth: null }, pending: 0, vault: 'ready', initialized: false },
+      '/api/v1/vault': { vaultId: 'vault-b', displayName: '新的个人空间', schemaVersion: 1, revision: 'r1', externalChange: false },
+    })
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('本地启动令牌'), { target: { value: 'test-token' } })
+    fireEvent.click(screen.getByRole('button', { name: '连接审核空间' }))
+    await screen.findByRole('heading', { name: '欢迎来到 NEXORA' })
+    expect(window.location.hash).toBe('#/onboarding/welcome')
+    expect(screen.queryByRole('heading', { name: '你的个人空间已经准备好' })).not.toBeInTheDocument()
   })
 
   it('imports candidates inside first-run before continuing to control choices', async () => {

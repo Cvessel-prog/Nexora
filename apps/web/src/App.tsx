@@ -20,7 +20,7 @@ import ProviderAuthPage from './ProviderAuthPage'
 import ImportPage from './ImportPage'
 import AIConnectionsPage from './AIConnectionsPage'
 import FirstRunWizard from './FirstRunWizard'
-import { hasBoundOnboardingDraft, hasOnboardingDraft, hasOnboardingDraftForVault, onboardingHash, readOnboardingStep, stepFromHash } from './onboarding/OnboardingState'
+import { clearOnboardingDraft, hasBoundOnboardingDraft, hasOnboardingDraft, hasOnboardingDraftForVault, onboardingHash, readOnboardingStep, stepFromHash } from './onboarding/OnboardingState'
 import { LoadingState } from './components/StateBlocks'
 import relationshipMap from './assets/relationship-map.webp'
 import { LANGUAGES, localizedError, translate, useLanguage, useT } from './i18n'
@@ -131,6 +131,7 @@ function App() {
   const [visualLoading, setVisualLoading] = useState<View | null>(null)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [firstRun, setFirstRun] = useState(false)
+  const [firstRunResolving, setFirstRunResolving] = useState(false)
   const [wizardVaultName, setWizardVaultName] = useState('')
   const [wizardVaultId, setWizardVaultId] = useState('')
   const [navigationAnnouncement, setNavigationAnnouncement] = useState('')
@@ -207,13 +208,22 @@ function App() {
       // A saved draft needs the Vault id before it can be resumed safely. Do
       // that check asynchronously: optional display metadata must never keep
       // the token gate pending.
-      const legacyUnboundDraft = hasOnboardingDraft() && !hasBoundOnboardingDraft()
-      setFirstRun(snapshot.initialized !== true && untouched && (!hasOnboardingDraft() || legacyUnboundDraft))
+      const boundDraft = hasOnboardingDraft() && hasBoundOnboardingDraft()
+      setFirstRun(snapshot.initialized !== true && untouched)
+      setFirstRunResolving(snapshot.initialized !== true && boundDraft)
       void vaultInfoRequest.then(({ value: vaultInfo }) => {
-        if (!vaultInfo || epoch !== sessionEpoch.current || controller.signal.aborted) return
+        if (epoch !== sessionEpoch.current || controller.signal.aborted) return
+        if (!vaultInfo) { setFirstRunResolving(false); return }
         setWizardVaultId(vaultInfo.vaultId)
         setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
-        if (snapshot.initialized !== true) setFirstRun(hasOnboardingDraftForVault(vaultInfo.vaultId) || (untouched && (!hasOnboardingDraft() || legacyUnboundDraft)))
+        if (snapshot.initialized !== true && boundDraft) {
+          if (hasOnboardingDraftForVault(vaultInfo.vaultId)) setFirstRun(true)
+          else {
+            clearOnboardingDraft()
+            window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${onboardingHash('welcome')}`)
+          }
+        }
+        setFirstRunResolving(false)
       })
       setToken(nextToken)
       setProfileView(null); setSecurityView(null); setHuman3View(null); setMonthlyView(null); setReflectionView(null); setMonthlyTrendView(null)
@@ -394,6 +404,7 @@ function App() {
     setReflectionDirty(false); setReflectionConflict(false)
     setVisualLoading(null)
     setFirstRun(false)
+    setFirstRunResolving(false)
     setGateError(message)
   }
 
@@ -572,6 +583,7 @@ function App() {
 
   if (closed) return <main className="gate"><section className="gate-panel"><p className="eyebrow">PERSONAL AI PROFILE / CLOSED</p><h1>本地服务已关闭</h1><p>你的私人档案仍保存在本地。现在可以关闭此浏览器标签页。</p></section></main>
   if (!token) return <TokenGate error={gateError} connecting={connecting} onConnect={connect} />
+  if (firstRunResolving) return <main className="gate"><LoadingState label="正在确认首次启动进度…" /></main>
   if (firstRun && client) return <FirstRunWizard
     client={client}
     vaultName={wizardVaultName}

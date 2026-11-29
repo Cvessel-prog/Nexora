@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 const shots = resolve(import.meta.dirname, '../../../artifacts/onboarding-qa')
 
 test.beforeAll(() => mkdirSync(shots, { recursive: true }))
+test.beforeEach(async ({ request }) => { await request.post('/__e2e/first-run/start') })
+test.afterEach(async ({ request }) => { await request.post('/__e2e/first-run/complete') })
 
 test('first run is a standalone, resumable route outside the workspace shell', async ({ page }) => {
   const errors: string[] = []
