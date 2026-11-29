@@ -132,11 +132,19 @@ def choose_vault(value: Path | None) -> Path:
     return default_vault()
 
 
+# Test/spec files are type-checked but never imported by the app bundle, so
+# editing one must not trigger a full production rebuild on the next launch.
+_BUILD_IGNORED_SUFFIXES = (".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
+_BUILD_STAMP = ".nexora-build-stamp"
+
+
 def _newest_source_mtime(web: Path) -> float:
     """前端源码中最近一次修改时间；用于判断现有构建是否已过期。"""
     newest = 0.0
     for pattern in ("src/**/*", "index.html", "package.json", "vite.config.ts"):
         for path in web.glob(pattern):
+            if path.name.endswith(_BUILD_IGNORED_SUFFIXES):
+                continue
             try:
                 newest = max(newest, path.stat().st_mtime)
             except OSError:
@@ -144,10 +152,37 @@ def _newest_source_mtime(web: Path) -> float:
     return newest
 
 
+def _build_stamp_path(web: Path) -> Path:
+    return web / "dist" / _BUILD_STAMP
+
+
+def _read_build_stamp(web: Path) -> float:
+    try:
+        return float(_build_stamp_path(web).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return 0.0
+
+
+def _write_build_stamp(web: Path, newest: float) -> None:
+    # Recorded after a build attempt (success or failure) so a broken or slow
+    # build is not retried on every single launch; a real source edit still
+    # raises the newest mtime and triggers a fresh attempt.
+    with contextlib.suppress(OSError):
+        _build_stamp_path(web).write_text(f"{newest:.6f}\n", encoding="utf-8")
+
+
 def ensure_web_build() -> Path:
     web = ROOT / "apps" / "web"
     index = web / "dist" / "index.html"
-    stale = not index.is_file() or index.stat().st_mtime < _newest_source_mtime(web)
+    newest = _newest_source_mtime(web)
+    if not index.is_file():
+        stale = True
+    elif _read_build_stamp(web) >= newest:
+        # A recorded build (successful or attempted) is never rebuilt just
+        # because the launcher started again.
+        stale = False
+    else:
+        stale = index.stat().st_mtime < newest
     if not stale:
         return index.parent
     npm = shutil.which("npm.cmd") or shutil.which("npm")
@@ -163,11 +198,14 @@ def ensure_web_build() -> Path:
             subprocess.run([npm, "install"], cwd=web, check=True)
         subprocess.run([npm, "run", "build"], cwd=web, check=True)
     except (subprocess.CalledProcessError, OSError) as exc:
+        _write_build_stamp(web, newest)
         if index.is_file():
             # 构建失败不应阻断启动：回退到已有构建并说明原因。
             print(f"前端重建失败（{exc}），继续使用现有构建；界面可能不是最新版本。")
             return index.parent
         raise RuntimeError(f"React审核界面构建失败：{exc}") from exc
+    # Vite empties dist/ during the build, so the stamp must be written last.
+    _write_build_stamp(web, newest)
     if not index.is_file():
         raise RuntimeError("React审核界面构建失败。")
     return index.parent
