@@ -20,6 +20,7 @@ import ProviderAuthPage from './ProviderAuthPage'
 import ImportPage from './ImportPage'
 import AIConnectionsPage from './AIConnectionsPage'
 import FirstRunWizard from './FirstRunWizard'
+import { clearOnboardingDraft, hasBoundOnboardingDraft, hasOnboardingDraft, hasOnboardingDraftForVault, onboardingHash, readOnboardingStep, stepFromHash } from './onboarding/OnboardingState'
 import { LoadingState } from './components/StateBlocks'
 import relationshipMap from './assets/relationship-map.webp'
 import { LANGUAGES, localizedError, translate, useLanguage, useT } from './i18n'
@@ -130,7 +131,9 @@ function App() {
   const [visualLoading, setVisualLoading] = useState<View | null>(null)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [firstRun, setFirstRun] = useState(false)
+  const [firstRunResolving, setFirstRunResolving] = useState(false)
   const [wizardVaultName, setWizardVaultName] = useState('')
+  const [wizardVaultId, setWizardVaultId] = useState('')
   const [navigationAnnouncement, setNavigationAnnouncement] = useState('')
   const [externalChange, setExternalChange] = useState(false)
   const [vaultEpoch, setVaultEpoch] = useState(0)
@@ -185,31 +188,44 @@ function App() {
     setGateError('')
     try {
       const nextClient = new ApiClient(nextToken)
-      const [result, stats] = await Promise.all([nextClient.listCandidates(controller.signal), nextClient.memoryStats(controller.signal)])
+      // Resolve the product mode before mounting either experience. This avoids
+      // flashing the Workspace shell while an untouched Vault is still being
+      // classified as first-run.
+      // Vault display metadata is helpful but must not decide whether the token
+      // is valid or whether the core workspace can connect.
+      const vaultInfoRequest = nextClient.vaultStatus(controller.signal).then((value) => ({ value })).catch(() => ({ value: null }))
+      const [result, stats, snapshot] = await Promise.all([
+        nextClient.listCandidates(controller.signal),
+        nextClient.memoryStats(controller.signal),
+        nextClient.overview(controller.signal),
+      ])
       if (epoch !== sessionEpoch.current) return
-      setToken(nextToken)
       applyMemories(result)
       setMemoryStats(stats)
-      // 首次运行判定：未完成初始化、且档案为空、且没有任何记忆时，先走初始化向导。
-      // 判定在后台进行，不阻塞连接；结论到达前先按常规界面呈现。
-      // 已初始化过的 Vault 不再重复进入向导（标记存在 Vault 的 90 System/state.json）。
-      const noMemories = stats.candidateMemories === 0 && stats.confirmedMemories === 0 && stats.pendingReview === 0
-      if (noMemories) {
-        void Promise.all([
-          nextClient.overview(controller.signal).catch(() => null),
-          nextClient.vaultStatus(controller.signal).catch(() => null),
-        ]).then(([snapshot, vaultInfo]) => {
-          if (epoch !== sessionEpoch.current || controller.signal.aborted || !mountedRef.current) return
-          const untouched = snapshot !== null
-            && snapshot.initialized !== true
-            && snapshot.profile.sections.length === 0
-            && stats.candidateMemories === 0
-            && stats.confirmedMemories === 0
-            && stats.pendingReview === 0
-          setWizardVaultName(vaultInfo?.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
-          setFirstRun(untouched)
-        })
-      }
+      const untouched = snapshot.initialized !== true
+        && snapshot.profile.sections.length === 0
+        && stats.confirmedMemories === 0
+      // A saved draft needs the Vault id before it can be resumed safely. Do
+      // that check asynchronously: optional display metadata must never keep
+      // the token gate pending.
+      const boundDraft = hasOnboardingDraft() && hasBoundOnboardingDraft()
+      setFirstRun(snapshot.initialized !== true && untouched)
+      setFirstRunResolving(snapshot.initialized !== true && boundDraft)
+      void vaultInfoRequest.then(({ value: vaultInfo }) => {
+        if (epoch !== sessionEpoch.current || controller.signal.aborted) return
+        if (!vaultInfo) { setFirstRunResolving(false); return }
+        setWizardVaultId(vaultInfo.vaultId)
+        setWizardVaultName(vaultInfo.displayName && vaultInfo.displayName !== 'vault' ? vaultInfo.displayName : t('app.mySpace'))
+        if (snapshot.initialized !== true && boundDraft) {
+          if (hasOnboardingDraftForVault(vaultInfo.vaultId)) setFirstRun(true)
+          else {
+            clearOnboardingDraft()
+            window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${onboardingHash('welcome')}`)
+          }
+        }
+        setFirstRunResolving(false)
+      })
+      setToken(nextToken)
       setProfileView(null); setSecurityView(null); setHuman3View(null); setMonthlyView(null); setReflectionView(null); setMonthlyTrendView(null)
       setNotice(null)
     } catch (error) {
@@ -247,11 +263,13 @@ function App() {
     const params = new URLSearchParams(initialHash.slice(1))
     const bootstrapToken = params.get('token')
     if (bootstrapToken) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${VIEW_ROUTES.overview}`)
+      const resumedStep = readOnboardingStep()
+      const destination = resumedStep === 'welcome' ? VIEW_ROUTES.overview : onboardingHash(resumedStep)
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${destination}`)
       void connect(bootstrapToken)
       return
     }
-    if (!viewFromHash(initialHash)) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${VIEW_ROUTES.overview}`)
+    if (!viewFromHash(initialHash) && !stepFromHash(initialHash)) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${VIEW_ROUTES.overview}`)
   }, []) // Launcher token is consumed once, removed from the URL, then kept only in memory.
 
   useEffect(() => {
@@ -386,6 +404,7 @@ function App() {
     setReflectionDirty(false); setReflectionConflict(false)
     setVisualLoading(null)
     setFirstRun(false)
+    setFirstRunResolving(false)
     setGateError(message)
   }
 
@@ -564,12 +583,16 @@ function App() {
 
   if (closed) return <main className="gate"><section className="gate-panel"><p className="eyebrow">PERSONAL AI PROFILE / CLOSED</p><h1>本地服务已关闭</h1><p>你的私人档案仍保存在本地。现在可以关闭此浏览器标签页。</p></section></main>
   if (!token) return <TokenGate error={gateError} connecting={connecting} onConnect={connect} />
+  if (firstRunResolving) return <main className="gate"><LoadingState label="正在确认首次启动进度…" /></main>
   if (firstRun && client) return <FirstRunWizard
     client={client}
     vaultName={wizardVaultName}
-    onFinish={(destination) => {
+    vaultId={wizardVaultId}
+    onReconnectRequired={() => disconnect('个人空间已切换。请使用新的本地启动链接重新连接。')}
+    onFinish={async (destination) => {
+      await loadCandidates()
       setFirstRun(false)
-      void openView(destination)
+      await openView(destination)
     }}
   />
 
