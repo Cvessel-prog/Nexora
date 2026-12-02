@@ -38,14 +38,19 @@ test('Monthly Reflection persists dimensions, events, goals, summary and confirm
   await expect(page.getByText('100%')).toBeVisible()
   await page.screenshot({ path: resolve(shots, 'monthly-reflection-filled.png'), fullPage: true })
 
+  // 事件日期必须属于该复盘的月份：后端拒绝跨月事件（重要事件必须属于当前复盘月份）。
+  // App 用 overview.currentMonth 创建/显示当前真实月份，所以这里也从界面读取当前月份，
+  // 而不是写死某个月份——否则测试在“当前月”变化后必然失败。
+  const currentMonth = (await page.locator('.monthly-command').getByText(/^\d{4}-\d{2}$/).first().textContent())?.trim() ?? ''
+  expect(currentMonth).toMatch(/^\d{4}-\d{2}$/)
   await page.getByRole('button', { name: 'Events' }).click()
   await page.getByLabel('事件标题').fill('完成 Phase 6')
-  await page.getByLabel('事件日期').fill('2026-11-03')
+  await page.getByLabel('事件日期').fill(`${currentMonth}-03`)
   await page.getByLabel('事件所属维度').selectOption('vocation')
   await page.getByLabel('事件描述').fill('完成真实的本地月度复盘闭环。')
   await page.getByLabel('个人感受').fill('踏实')
   await page.getByLabel('关联项目').fill('Personal AI Profile')
-  // 等待添加事件的 POST 返回再断言：点击是异步的，立即断言会在 CI 上竞态（事件尚未进入列表、输入框已清空）。
+  // 等待添加事件的 POST 返回再断言：点击是异步的，立即断言会竞态（事件尚未进入列表、输入框已清空）。
   const [eventResponse] = await Promise.all([
     page.waitForResponse((response) => response.url().includes('/events') && response.request().method() === 'POST'),
     page.getByRole('button', { name: '添加事件' }).click(),
