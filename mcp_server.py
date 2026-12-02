@@ -25,7 +25,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 
 from core import profile as profile_cli
-from core import security
+from core import search, security
 from core.access import apply_access, extract_summary, get_access_level, is_readable_for_search
 from core.repository import list_markdown, read_text
 from core.vault_identity import ensure_identity
@@ -159,23 +159,21 @@ def get_current_context() -> str:
 def search_memory(query: str, limit: int = 8) -> list[dict[str, str]]:
     require_scope("memory:search", "memory.search", "memory")
     vault = get_vault()
-    terms = [term.lower() for term in re.findall(r"\w+", query) if term.strip()]
-    results: list[tuple[int, Path, str]] = []
+    limit = max(1, min(limit, 20))
+    docs: list[search.SearchDoc] = []
     for file in list_markdown(vault, "30 Memory/Confirmed", limit=MAX_LIST_ITEMS):
         text = read_limited(vault, file)
         if not is_readable_for_search(text):
             continue
         level = get_access_level(text)
+        # Search only what this client is allowed to receive: hidden body text
+        # must not influence summary-only results or their ranking.  The ranker
+        # therefore only ever sees the already access-trimmed view.
         content = extract_summary(text, max_chars=600) if level == "summary-only" else text[:1500]
-        # Search only what this client is allowed to receive; hidden body text
-        # must not influence summary-only results or their ranking.
-        score = sum(content.lower().count(term) for term in terms) if terms else 1
-        if score:
-            results.append((score, file, content))
-    results.sort(key=lambda item: (-item[0], item[1].name))
-    limit = max(1, min(limit, 20))
-    output = [{"file": file.name, "content": content} for _, file, content in results[:limit]]
-    return output
+        subject = profile_cli.parse_record(text)[0].get("subject", "")
+        docs.append(search.SearchDoc(file=file.name, text=content, subject=subject, body=content))
+    ranked = search.rank(docs, query, limit=limit)
+    return [{"file": doc.file, "content": doc.body} for doc in ranked]
 
 
 @server.tool(
