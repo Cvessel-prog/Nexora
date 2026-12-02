@@ -12,6 +12,10 @@ ROOT = Path(SPECPATH).resolve().parents[1]  # packaging/windows -> repo root
 datas = [
     (str(ROOT / "template"), "template"),
     (str(ROOT / "apps" / "web" / "dist"), "apps/web/dist"),
+    # Non-Python package data read at runtime by core.search via
+    # Path(__file__).with_name(...). PyInstaller does not trace it, so bundle it
+    # explicitly; without it the packaged app loses the bilingual term bridge.
+    (str(ROOT / "core" / "curated_terms.tsv"), "core"),
 ]
 
 hiddenimports = [

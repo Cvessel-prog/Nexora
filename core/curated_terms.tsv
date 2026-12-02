@@ -1,0 +1,161 @@
+# NEXORA curated English/中文 term bridge for memory search.
+# Hand-maintained, MIT, part of the NEXORA codebase. One pair per line:
+#   <english><TAB><中文>
+# Kept intentionally small and domain-focused: this bridges the terms a personal
+# Vault actually writes down. It is a query-time dictionary, not a translation
+# model — a paraphrase outside the table simply misses, as before.
+#
+# Conventions:
+#   - lowercase english; multi-word phrases allowed.
+#   - keep the most specific, commonly-written terms; avoid one-off jargon.
+memory	记忆
+long-term memory	长期记忆
+short-term memory	短期记忆
+candidate memory	候选记忆
+confirmed memory	已确认记忆
+rejected memory	已拒绝记忆
+archived memory	已归档记忆
+profile	个人档案
+personal profile	个人档案
+preference	偏好
+preferences	偏好
+goal	目标
+goals	目标
+project	项目
+decision	决定
+decisions	决定
+correction	纠正
+risk	风险
+reflection	反思
+monthly reflection	月度反思
+review	审查
+reviewing	审查
+plan	计划
+planning	计划
+habit	习惯
+routine	日常
+values	价值观
+belief	信念
+relationship	关系
+family	家庭
+friend	朋友
+colleague	同事
+health	健康
+mind	心态
+body	身体
+spirit	心灵
+vocation	志业
+career	职业
+work	工作
+study	学习
+learning	学习
+reading	阅读
+book	书
+note	笔记
+journal	日志
+diary	日记
+meeting	会议
+deadline	截止
+milestone	里程碑
+budget	预算
+expense	开支
+money	金钱
+finance	财务
+investment	投资
+travel	旅行
+trip	行程
+home	家
+city	城市
+language	语言
+english	英语
+chinese	中文
+english-chinese	中英
+privacy	隐私
+private	私密
+confidential	保密
+secret	秘密
+permission	权限
+access	访问
+authorization	授权
+scope	权限范围
+consent	同意
+trust	信任
+security	安全
+audit	审计
+audit log	审计日志
+access log	访问日志
+backup	备份
+backups	备份
+restore	恢复
+recovery	恢复
+snapshot	快照
+version	版本
+migration	迁移
+sync	同步
+synchronization	同步
+conflict	冲突
+deploy	部署
+deployment	部署
+production	生产
+production database	生产库
+database	数据库
+destructive	破坏性
+delete	删除
+rollback	回滚
+vault	仓库
+private vault	私人仓库
+local-first	本地优先
+offline	离线
+encrypted	加密
+encryption	加密
+password	密码
+token	令牌
+api key	密钥
+credential	凭据
+provider	供应商
+model	模型
+agent	智能体
+ai	人工智能
+artificial intelligence	人工智能
+prompt	提示词
+context	上下文
+memory search	记忆检索
+search	搜索
+recall	召回
+retrieval	检索
+embedding	向量
+vector	向量
+keyword	关键词
+tag	标签
+tags	标签
+summary	摘要
+summaries	摘要
+details	详情
+status	状态
+priority	优先级
+urgent	紧急
+important	重要
+reminder	提醒
+task	任务
+tasks	任务
+action	行动
+next step	下一步
+follow-up	后续
+question	问题
+answer	答案
+problem	问题
+solution	解决方案
+idea	想法
+insight	洞见
+goal setting	目标设定
+self-assessment	自我评估
+growth	成长
+skill	技能
+strength	优势
+weakness	劣势
+gratitude	感恩
+mood	心情
+stress	压力
+sleep	睡眠
+exercise	运动
+diet	饮食
