@@ -45,8 +45,13 @@ test('Monthly Reflection persists dimensions, events, goals, summary and confirm
   await page.getByLabel('事件描述').fill('完成真实的本地月度复盘闭环。')
   await page.getByLabel('个人感受').fill('踏实')
   await page.getByLabel('关联项目').fill('Personal AI Profile')
-  await page.getByRole('button', { name: '添加事件' }).click()
-  await expect(page.getByText('完成 Phase 6')).toBeVisible()
+  // 等待添加事件的 POST 返回再断言：点击是异步的，立即断言会在 CI 上竞态（事件尚未进入列表、输入框已清空）。
+  const [eventResponse] = await Promise.all([
+    page.waitForResponse((response) => response.url().includes('/events') && response.request().method() === 'POST'),
+    page.getByRole('button', { name: '添加事件' }).click(),
+  ])
+  expect(eventResponse.ok()).toBeTruthy()
+  await expect(page.getByText('完成 Phase 6')).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Goals' }).click()
   await page.getByRole('button', { name: '添加目标' }).click()
   await page.locator('input[aria-label="目标 1"]').fill('完成下一阶段')
