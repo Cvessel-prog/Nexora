@@ -356,7 +356,7 @@ def relaunch(vault: Path, runtime_dir: Path, args: argparse.Namespace) -> None:
 def launch(args: argparse.Namespace) -> int:
     state_dir = runtime_directory(args.runtime_dir)
     if args.vault:
-        _reject_runtime_vault_overlap(state_dir, args.vault.expanduser().resolve())
+        _reject_runtime_vault_overlap(state_dir.resolve(), args.vault.expanduser().resolve())
     win_acl.ensure_private_directory(state_dir)
     if state_dir == app_data_root():
         # Recursive migration is limited to the app-owned app-data root.
@@ -392,7 +392,7 @@ def launch(args: argparse.Namespace) -> int:
         vault = choose_vault(args.vault)
         LOGGER.info("vault selected (path omitted from log)")
         while True:
-            _reject_runtime_vault_overlap(state_dir, vault)
+            _reject_runtime_vault_overlap(state_dir.resolve(), vault)
             ensure_vault(vault)
             token = secrets.token_urlsafe(32)
             _remember_secret(token)
