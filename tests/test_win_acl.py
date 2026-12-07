@@ -29,7 +29,6 @@ def _empty_dacl(path: Path) -> None:
         capture_output=True, text=True, errors="replace",
     )
     assert completed.returncode == 0, completed.stderr
-    win_acl._SECURED.discard(str(path.resolve()))
 
 
 def test_create_private_file_does_not_overwrite(tmp_path: Path) -> None:

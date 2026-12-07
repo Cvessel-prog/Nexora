@@ -13,7 +13,7 @@ from filelock import FileLock
 
 from .profile import atomic_write
 from .vault_management import _content_revision, assert_vault_isolated, require_current_schema
-from .windows_security import ensure_private_tree, protect_private_path
+from .win_acl import ensure_private_tree, protect_private_path
 
 IDENTITY_FILE = Path("90 System") / "vault.json"
 

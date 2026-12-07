@@ -29,7 +29,6 @@ from filelock import FileLock, Timeout
 import desktop_shell
 from apps.api import create_app
 from core import win_acl
-from core.windows_security import ensure_private_directory
 
 ROOT = Path(__file__).parent
 HOST = "127.0.0.1"
@@ -345,7 +344,7 @@ def launch(args: argparse.Namespace) -> int:
             pass
         else:
             raise RuntimeError("Runtime 目录不能位于私人 Vault 内；请选择独立目录。")
-    ensure_private_directory(state_dir)
+    win_acl.ensure_private_tree(state_dir)
     configure_logging(state_dir)
     runtime_file = state_dir / "runtime.json"
     lock_file = state_dir / "launcher.lock"
