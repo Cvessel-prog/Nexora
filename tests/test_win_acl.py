@@ -46,6 +46,21 @@ def test_secure_private_file_is_readable_and_idempotent(tmp_path: Path) -> None:
     assert win_acl.read_private_bytes(target) == b"payload"
 
 
+def test_protect_rejects_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "target.txt"
+    target.write_bytes(b"payload")
+    link = tmp_path / "link.txt"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlink creation is not permitted here")
+    before = target.stat().st_mode & 0o777
+    with pytest.raises(RuntimeError):
+        win_acl.protect_private_path(link)
+    assert win_acl.secure_private_file(link) is False
+    assert (target.stat().st_mode & 0o777) == before
+
+
 def test_repair_preserves_contents(tmp_path: Path) -> None:
     target = tmp_path / "binding.key"
     payload = bytes(range(32))

@@ -127,6 +127,17 @@ with tempfile.TemporaryDirectory(prefix="nexora-acl-") as temporary:
     assert allowed_sids(loose) == expected
     assert acl_summary(loose) == {"Protected": True, "Owner": current_sid}
 
+    # A file whose DACL is loosened in place (no new names) is still re-protected.
+    existing = root / "existing.json"
+    existing.write_text("synthetic", encoding="utf-8")
+    ensure_private_tree(root)
+    assert allowed_sids(existing) == expected
+    grant_everyone(existing)
+    assert allowed_sids(existing) != expected
+    ensure_private_tree(root)
+    assert allowed_sids(existing) == expected
+    assert acl_summary(existing) == {"Protected": True, "Owner": current_sid}
+
     # Existing legacy trees are migrated recursively.
     legacy = Path(temporary) / "legacy-app-data"
     nested = legacy / "backups" / "snapshot"

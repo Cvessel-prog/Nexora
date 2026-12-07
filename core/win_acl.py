@@ -13,9 +13,9 @@ Two rules keep the protection from being undone:
 * Directories are protected with ``OICI`` inheritance, so files created later
   inherit the private DACL instead of the parent directory's inherited access.
 * Protection is re-verified instead of assumed.  :func:`ensure_private_tree`
-  re-walks the tree and only re-applies file ACLs in directories whose direct
-  child set moved, so a permissive file added after the first scan is still
-  caught without re-protecting every file on every call.
+  re-walks the whole tree and re-applies the private ACL, so a permissive file
+  added or loosened after the first scan is still caught.  Hot paths use
+  :func:`ensure_private_directory` to verify only the root.
 
 Repairs change only the access control list.  A damaged ``binding.key`` is made
 readable again without rotating or rewriting its bytes, so existing HMAC
@@ -29,7 +29,6 @@ stop the local service, while the ``protect_*``/``ensure_*`` helpers raise a
 
 from __future__ import annotations
 
-import contextlib
 import ctypes
 import logging
 import os
@@ -49,10 +48,6 @@ _PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
 
 _REPARSE_POINT = getattr(stat_module, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 _TREE_LOCK = threading.Lock()
-# Direct-child name set of each directory at its last verification.  This is a
-# change signal, not a "scan once" flag: adding or removing a child changes the
-# set and forces that directory's files to be protected again.
-_VERIFIED_TREES: dict[str, tuple[str, ...]] = {}
 
 
 def _windows_error(action: str) -> RuntimeError:
@@ -116,25 +111,26 @@ def current_user_sid() -> str | None:
 
 def _reject_reparse_point(path: Path) -> None:
     """Refuse links and junctions so ACL changes can never escape the tree."""
-    if os.name != "nt" or not _REPARSE_POINT:
-        return
     try:
         info = path.lstat()
     except OSError:
         return
-    if info.st_file_attributes & _REPARSE_POINT:
-        raise RuntimeError(f"私有路径包含不受支持的链接或重解析点：{path}")
+    if os.name == "nt":
+        if _REPARSE_POINT and info.st_file_attributes & _REPARSE_POINT:
+            raise RuntimeError(f"私有路径包含不受支持的链接或重解析点：{path}")
+    elif stat_module.S_ISLNK(info.st_mode):
+        raise RuntimeError(f"私有路径包含不受支持的链接：{path}")
 
 
 def _protect(path: Path, *, directory: bool = False) -> None:
     """Apply the private ACL atomically, raising ``RuntimeError`` on failure."""
+    _reject_reparse_point(path)
     if os.name != "nt":
         try:
             os.chmod(path, 0o700 if directory else 0o600)
         except OSError as exc:
             raise RuntimeError(f"无法保护本地私有路径：{path}（{exc.strerror or exc}）") from exc
         return
-    _reject_reparse_point(path)
     sid = _current_user_sid()
     if not sid:
         raise RuntimeError("无法读取当前 Windows 用户 SID。")
@@ -187,33 +183,35 @@ def ensure_private_directory(path: Path) -> Path:
 
 
 def _verify_tree(target: Path) -> None:
-    key = str(target)
     _protect(target, directory=True)
     try:
         with os.scandir(target) as iterator:
             entries = list(iterator)
-    except OSError:
-        return
-    signature = tuple(sorted(entry.name for entry in entries))
-    changed = _VERIFIED_TREES.get(key) != signature
-    if changed:
-        _VERIFIED_TREES[key] = signature
+    except OSError as exc:
+        raise RuntimeError(f"无法枚举私有目录：{target}（{exc.strerror or exc}）") from exc
     for entry in entries:
         child = Path(entry.path)
         _reject_reparse_point(child)
-        if entry.is_dir(follow_symlinks=False):
-            _verify_tree(child)
-        elif changed:
-            _protect(child)
+        try:
+            if entry.is_dir(follow_symlinks=False):
+                _verify_tree(child)
+            else:
+                _protect(child)
+        except RuntimeError:
+            try:
+                child.lstat()
+            except OSError:
+                # The child disappeared between enumeration and protection.
+                continue
+            raise
 
 
 def ensure_private_tree(path: Path) -> Path:
-    """Create and verify an app-owned private hierarchy.
+    """Create and re-verify an app-owned private hierarchy.
 
-    The tree is verified rather than scanned once: the walk always descends, but
-    file ACLs are only re-applied in directories whose direct child set moved, so
-    a permissive file added after the first scan is still caught without
-    re-protecting every file on every call.
+    The whole tree is re-protected on every call, so a permissive file added or
+    loosened after the first scan is still caught.  Hot paths should use
+    :func:`ensure_private_directory` to verify only the root.
     """
     target = Path(os.path.abspath(path.expanduser()))
     target.mkdir(parents=True, exist_ok=True)
@@ -272,11 +270,9 @@ def create_private_file(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         # Protect the parent first so the exclusive create inherits a private
-        # DACL instead of the directory's inherited access.  The window where
-        # sensitive bytes exist under a permissive ACL is closed by the explicit
-        # secure_private_file call below.
-        with contextlib.suppress(RuntimeError, OSError):
-            ensure_private_directory(path.parent)
+        # DACL.  A failure here must stop creation instead of letting the
+        # payload land under a permissive ACL until secure_private_file runs.
+        ensure_private_directory(path.parent)
     try:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
