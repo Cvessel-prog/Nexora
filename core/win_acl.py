@@ -200,8 +200,9 @@ def _verify_tree(target: Path) -> None:
         except RuntimeError:
             try:
                 child.lstat()
-            except OSError:
+            except FileNotFoundError:
                 # The child disappeared between enumeration and protection.
+                # Any other error means it still exists and must be protected.
                 continue
             raise
 

@@ -358,9 +358,10 @@ def launch(args: argparse.Namespace) -> int:
     if args.vault:
         _reject_runtime_vault_overlap(state_dir.resolve(), args.vault.expanduser().resolve())
     win_acl.ensure_private_directory(state_dir)
-    if state_dir == app_data_root():
-        # Recursive migration is limited to the app-owned app-data root.
-        win_acl.ensure_private_tree(state_dir)
+    # Recursive migration is limited to the app-owned app-data root and must run
+    # independently of --runtime-dir, otherwise a custom runtime directory would
+    # skip hardening existing app-data files.
+    win_acl.ensure_private_tree(app_data_root())
     configure_logging(state_dir)
     runtime_file = state_dir / "runtime.json"
     lock_file = state_dir / "launcher.lock"
